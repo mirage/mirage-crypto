@@ -670,6 +670,40 @@ b8fc 10f3 13c7 aa16  8165 a29c 67f1 46f4
     test_case long_adata ;
   ] @ List.map test_case regr_tls
 
+(* The ciphertext against a key stream made with ECB, for all the lengths around
+   the blocks that are encrypted together, and at offsets. *)
+let gcm_lengths _ =
+  let nonce = String.init 12 Char.chr in
+  Array.iter (fun key_size ->
+      let secret = String.init key_size (fun i -> Char.chr (i * 11 land 255)) in
+      let key = AES.GCM.of_secret secret and ecb = AES.ECB.of_secret secret in
+      for len = 0 to 300 do
+        let plain = String.init len (fun i -> Char.chr (i * 7 land 255)) in
+        let stream =
+          AES.ECB.encrypt ~key:ecb
+            (String.concat ""
+               (List.init (len / 16 + 1) (fun i ->
+                    let b = Bytes.make 16 '\x00' in
+                    Bytes.blit_string nonce 0 b 0 12;
+                    Bytes.set_int32_be b 12 (Int32.of_int (i + 2));
+                    Bytes.to_string b)))
+        in
+        let expected =
+          String.init len (fun i -> Char.chr (Char.code plain.[i] lxor Char.code stream.[i]))
+        in
+        let src = "abc" ^ plain ^ "z" and dst = Bytes.make (len + 5 + 16 + 1) '-' in
+        AES.GCM.authenticate_encrypt_into ~key ~nonce src ~src_off:3 dst ~dst_off:5
+          ~tag_off:(len + 5) len;
+        let dst = Bytes.to_string dst in
+        assert_oct_equal ~msg:"GCM length" expected (String.sub dst 5 len);
+        assert_equal ~msg:"GCM before" "-----" (String.sub dst 0 5);
+        assert_equal ~msg:"GCM after" '-' dst.[len + 5 + 16];
+        match AES.GCM.authenticate_decrypt ~key ~nonce (String.sub dst 5 (len + 16)) with
+        | Some p -> assert_oct_equal ~msg:"GCM decrypt" plain p
+        | None -> assert_failure "GCM: valid tag refused"
+      done)
+    AES.GCM.key_sizes
+
 let gcm_regressions =
   let open AES.GCM in
   let msg = vx "000102030405060708090a0b0c0d0e0f" in
@@ -1080,6 +1114,7 @@ let suite = [
   "AES-CBC" >::: [ "SP 300-38A" >::: aes_cbc_cases ] ;
   "AES-CTR" >::: [ "SP 300-38A" >::: aes_ctr_cases; ] ;
   "AES-GCM" >::: gcm_cases ;
+  "AES-GCM lengths" >:: gcm_lengths ;
   (* "AES-CCM" >::: ccm_cases ; *)
   "AES-CCM-REGRESSION" >::: ccm_regressions ;
   "AES-GCM-REGRESSION" >::: gcm_regressions ;

@@ -35,6 +35,8 @@ let () =
     match arch, ccomp_type_opt with
     | `x86_64, Some "msvc" -> [ "-DACCELERATE" ]
     | `x86_64, _ -> [ "-DACCELERATE"; "-mssse3"; "-maes"; "-mpclmul" ]
+    | `arm64, Some "msvc" -> []
+    | `arm64, _ -> [ "-DACCELERATE_ARM64" ]
     | _ -> []
   in
   let ent_flags =
@@ -67,6 +69,16 @@ let () =
   in
   let flags = std_flags @ no_instcombine_on_macos @ ent_flags in
   let opt_flags = flags @ accelerate_flags in
+  (* Third party code: its own dialect, and no warnings. *)
+  let cryptolib_flags =
+    match arch, ccomp_type_opt with
+    | `arm64, Some "msvc" -> []
+    | `arm64, _ ->
+      [ "-DACCELERATE_ARM64"; "-march=armv8-a+crypto";
+        "-flax-vector-conversions"; "--std=gnu11"; "-O3"; "-w" ]
+    | _ -> []
+  in
+  Configurator.V1.Flags.write_sexp "cflags_cryptolib.sexp" cryptolib_flags;
   Configurator.V1.Flags.write_sexp "cflags_optimized.sexp" opt_flags;
   Configurator.V1.Flags.write_sexp "cflags.sexp" flags;
   Configurator.V1.Flags.write_sexp "cflags_warn.sexp" warn_flags

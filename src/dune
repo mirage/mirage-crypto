@@ -8,10 +8,18 @@
   (language c)
   (names detect_cpu_features misc misc_sse aes_generic aes_aesni ghash_generic
     ghash_pclmul ghash_ctmul des_generic chacha poly1305-donna
-    entropy_cpu_stubs)
+    entropy_cpu_stubs gcm_cryptolib_stubs)
   (flags
    (:standard)
    (:include cflags_optimized.sexp)))
+ (foreign_stubs
+  (language c)
+  (names gcm_cryptolib_upstream)
+  (extra_deps
+   (source_tree native/aarch64cryptolib))
+  (flags
+   (:standard)
+   (:include cflags_cryptolib.sexp)))
  (foreign_stubs
   (language c)
   (names chacha_generic)
@@ -26,6 +34,7 @@
 (include_subdirs unqualified)
 
 (rule
- (targets cflags.sexp cflags_optimized.sexp cflags_warn.sexp)
+ (targets cflags.sexp cflags_optimized.sexp cflags_warn.sexp
+  cflags_cryptolib.sexp)
  (action
   (run ../config/cfg.exe)))
