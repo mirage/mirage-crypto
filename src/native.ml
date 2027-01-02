@@ -33,6 +33,14 @@ module GHASH = struct
   external mode : unit -> int = "mc_ghash_mode" [@@noalloc]
 end
 
+(* AES-GCM in one go, with AArch64cryptolib *)
+module GCM_arm64 = struct
+  external mode : unit -> bool = "mc_gcm_arm64_mode" [@@noalloc]
+  external of_secret : string -> string = "mc_gcm_arm64_key"
+  external encrypt : string -> string -> string -> string -> int -> bytes -> int -> int -> int -> unit = "mc_gcm_arm64_encrypt_bc" "mc_gcm_arm64_encrypt"
+  external decrypt : string -> string -> string -> string -> int -> string -> bytes -> int -> int -> bool = "mc_gcm_arm64_decrypt_bc" "mc_gcm_arm64_decrypt"
+end
+
 (* XXX TODO
  * Unsolved: bounds-checked XORs are slowing things down considerably... *)
 external xor_into_bytes : string -> int -> bytes -> int -> int -> unit = "mc_xor_into_bytes" [@@noalloc]

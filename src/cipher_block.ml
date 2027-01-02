@@ -384,7 +384,9 @@ module Modes = struct
       invalid_arg "GCM_of C.block %u is not 16" C.block
     module CTR = CTR_of (C) (Counters.C128be32)
 
-    type key = { key : C.ekey ; hkey : GHASH.key }
+    (* [arm64] is set if the CPU can run AArch64cryptolib, which then does all
+       of GCM in C for the usual 12 bytes nonces, instead of the code below *)
+    type key = { key : C.ekey ; hkey : GHASH.key ; arm64 : string option }
 
     let tag_size = GHASH.tagsize
     let key_sizes, block_size = C.(key, block)
@@ -394,7 +396,10 @@ module Modes = struct
       let h = Bytes.create block_size in
       let key = C.e_of_secret cs in
       C.encrypt ~key ~blocks:1 z128 0 h 0;
-      { key ; hkey = GHASH.derive (Bytes.unsafe_to_string h) }
+      let arm64 =
+        if Native.GCM_arm64.mode () then Some (Native.GCM_arm64.of_secret cs) else None
+      in
+      { key ; hkey = GHASH.derive (Bytes.unsafe_to_string h) ; arm64 }
 
     let bits64 cs = Int64.of_int (String.length cs * 8)
 
@@ -423,11 +428,16 @@ module Modes = struct
     let check_blocks len = Counters.C128be32.check_blocks (len // block_size)
     [@@inline always]
 
-    let unsafe_authenticate_encrypt_into ~key:{ key; hkey } ~nonce ?adata src ~src_off dst ~dst_off ~tag_off len =
+    let unsafe_authenticate_encrypt_into ~key:{ key; hkey; arm64 } ~nonce ?adata src ~src_off dst ~dst_off ~tag_off len =
       check_blocks len;
-      let ctr = counter ~hkey nonce in
-      CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
-      unsafe_tag_into ~key ~hkey ~ctr ?adata (Bytes.unsafe_to_string dst) ~off:dst_off ~len dst ~tag_off
+      match arm64 with
+      | Some k when String.length nonce = 12 ->
+        let adata = Option.value adata ~default:"" in
+        Native.GCM_arm64.encrypt k nonce adata src src_off dst dst_off tag_off len
+      | _ ->
+        let ctr = counter ~hkey nonce in
+        CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
+        unsafe_tag_into ~key ~hkey ~ctr ?adata (Bytes.unsafe_to_string dst) ~off:dst_off ~len dst ~tag_off
 
     let authenticate_encrypt_into ~key ~nonce ?adata src ~src_off dst ~dst_off ~tag_off len =
       check_offset ~tag:"GCM" ~buf:"src" ~off:src_off ~len (String.length src);
@@ -446,14 +456,21 @@ module Modes = struct
       String.sub r 0 (String.length data),
       String.sub r (String.length data) tag_size
 
-    let unsafe_authenticate_decrypt_into ~key:{ key; hkey } ~nonce ?adata src ~src_off ~tag_off dst ~dst_off len =
+    let unsafe_authenticate_decrypt_into ~key:{ key; hkey; arm64 } ~nonce ?adata src ~src_off ~tag_off dst ~dst_off len =
       check_blocks len;
-      let ctr = counter ~hkey nonce in
-      let ctag = Bytes.create tag_size in
-      unsafe_tag_into ~key ~hkey ~ctr ?adata src ~off:src_off ~len ctag ~tag_off:0;
-      let r = Eqaf.equal (String.sub src tag_off tag_size) (Bytes.unsafe_to_string ctag) in
-      if r then CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
-      r
+      match arm64 with
+      | Some k when String.length nonce = 12 ->
+        let adata = Option.value adata ~default:"" in
+        (* String.sub checks tag_off, as C would not *)
+        let tag = String.sub src tag_off tag_size in
+        Native.GCM_arm64.decrypt k nonce adata src src_off tag dst dst_off len
+      | _ ->
+        let ctr = counter ~hkey nonce in
+        let ctag = Bytes.create tag_size in
+        unsafe_tag_into ~key ~hkey ~ctr ?adata src ~off:src_off ~len ctag ~tag_off:0;
+        let r = Eqaf.equal (String.sub src tag_off tag_size) (Bytes.unsafe_to_string ctag) in
+        if r then CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
+        r
 
     let authenticate_decrypt_into ~key ~nonce ?adata src ~src_off ~tag_off dst ~dst_off len =
       check_offset ~tag:"GCM" ~buf:"src" ~off:src_off ~len (String.length src);

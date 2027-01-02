@@ -1,6 +1,51 @@
 #include "mirage_crypto.h"
 
-#ifdef __mc_detect_features__
+#if defined (__mc_ACCELERATE_ARM64__)
+
+struct _mc_cpu_features mc_detected_cpu_features = { 0 };
+
+/* The kernel says what the CPU has. Without one to ask, only what the compiler
+   may use anyway is known to be there: so it is on macOS. */
+
+#if defined (__ARM_FEATURE_AES) || defined (__ARM_FEATURE_CRYPTO)
+
+CAMLprim value
+mc_detect_cpu_features (__unit ()) {
+  mc_detected_cpu_features.aesni = 1;
+  mc_detected_cpu_features.pclmul = 1;
+  return Val_unit;
+}
+
+#elif defined (__linux__) && __has_include (<sys/auxv.h>)
+
+#include <sys/auxv.h>
+
+/* From asm/hwcap.h */
+#define __mc_HWCAP_AES   (1 << 3)
+#define __mc_HWCAP_PMULL (1 << 4)
+
+CAMLprim value
+mc_detect_cpu_features (__unit ()) {
+  unsigned long hwcap = getauxval (AT_HWCAP);
+
+  if (hwcap & __mc_HWCAP_AES)
+    mc_detected_cpu_features.aesni = 1;
+  if (hwcap & __mc_HWCAP_PMULL)
+    mc_detected_cpu_features.pclmul = 1;
+
+  return Val_unit;
+}
+
+#else
+
+CAMLprim value
+mc_detect_cpu_features (__unit ()) {
+  return Val_unit;
+}
+
+#endif
+
+#elif defined (__mc_detect_features__)
 
 #ifndef _MSC_VER
 # include <cpuid.h>

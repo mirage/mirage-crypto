@@ -17,6 +17,11 @@
 #define __mc_detect_features__
 #endif
 
+#if defined (ACCELERATE_ARM64) && !defined (__AARCH64EB__)
+#define __mc_ACCELERATE_ARM64__
+#define __mc_detect_features__
+#endif
+
 #ifdef ENTROPY
 #define __mc_ENTROPY__
 #define __mc_detect_features__
